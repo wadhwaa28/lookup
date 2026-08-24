@@ -3589,11 +3589,46 @@ function detectLang(){
   return STRINGS[nav] ? nav : DEFAULT_LANG;
 }
 
+/* ==================================================================
+   Localising the markup that is written in the HTML
+   ------------------------------------------------------------------
+   The Create New Group card is real markup in the body rather than a
+   template literal built by JS, and it carries ${t('key')} in its text
+   and attributes. Nothing was ever substituting those, so the card
+   showed the placeholders themselves — in every language, including
+   English.
+
+   The raw text is captured once, before the first substitution, so a
+   language change can re-render from the template rather than from
+   whatever the last language left behind.
+   ================================================================== */
+const I18N_ONE = /\$\{\s*(?:esc\()?\s*t\('([^']+)'\)\s*\)?\s*\}/;
+const I18N_ALL = new RegExp(I18N_ONE.source, 'g');
+const staticText = [];        // [textNode, template]
+const staticAttr = [];        // [element, attribute, template]
+
+function scanStaticStrings(root){
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode())
+    if (I18N_ONE.test(n.nodeValue)) staticText.push([n, n.nodeValue]);
+  root.querySelectorAll('*').forEach(el => {
+    for (const a of [...el.attributes])
+      if (I18N_ONE.test(a.value)) staticAttr.push([el, a.name, a.value]);
+  });
+}
+
+function applyStaticStrings(){
+  const fill = raw => raw.replace(I18N_ALL, (_, key) => t(key));
+  staticText.forEach(([node, raw]) => { node.nodeValue = fill(raw); });
+  staticAttr.forEach(([el, attr, raw]) => { el.setAttribute(attr, fill(raw)); });
+}
+
 function setLang(code){
   if (!STRINGS[code]) return;
   lang = code;
   Store.set('lang', code);
   applyDirection();
+  applyStaticStrings();
   layout();
   renderAnnouncements();
   renderTagPicker();
@@ -5926,6 +5961,8 @@ function cropImage(source, kind = 'avatar', start = null){
    ================================================================== */
 lang = detectLang();
 applyDirection();
+scanStaticStrings(document.getElementById('device') || document.body);
+applyStaticStrings();
 /* The sample groups, announcements and events are a web-test-build
    convenience and must never be written to a real project — they only
    ever exist in local mode. Android ships with nothing at all. */
